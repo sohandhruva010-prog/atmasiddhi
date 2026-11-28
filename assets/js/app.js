@@ -661,6 +661,7 @@
   function versePage(n, tab) {
     const v = SITE.verses[n - 1];
     if (!v) return notFound();
+    if (tab === "study" || tab === "watch") return verseStudy(n);
     const s = sec(v.section);
     const prev = SITE.verses[n - 2], next = SITE.verses[n];
     tab = ["meaning", "notes", "watch"].includes(tab) ? tab : "meaning";
@@ -680,7 +681,7 @@
         <div class="tabs" role="tablist">
           <button class="tab" role="tab" data-t="meaning">Meaning</button>
           <button class="tab" role="tab" data-t="notes">Satsang Notes</button>
-          <button class="tab" role="tab" data-t="watch">Watch</button>
+          <button class="tab" role="tab" data-t="watch">Watch &amp; Read</button>
         </div>
         <div class="panel" id="p-meaning">
           ${v.link.length ? `<h2>The Link · Sambandh</h2><ol class="link-list">${v.link.map((l) => `<li>${esc(l)}</li>`).join("")}</ol>` : ""}
@@ -704,16 +705,160 @@
     const show = (t, push) => {
       $$(".tab").forEach((b) => { b.classList.toggle("on", b.dataset.t === t); b.setAttribute("aria-selected", b.dataset.t === t); });
       ["meaning", "notes", "watch"].forEach((k) => ($(`#p-${k}`).hidden = k !== t));
-      if (t === "notes" && !notesLoaded) { notesLoaded = true; v.notes ? renderNotes($("#p-notes"), `v${n}`) : ($("#p-notes").innerHTML = `<p class="empty">No notes for this verse.</p>`); }
+      if (t === "notes" && !notesLoaded) {
+        notesLoaded = true;
+        v.notes ? renderNotes($("#p-notes"), `v${n}`).then(() => $("#p-notes").insertAdjacentHTML("afterbegin", studyInvite(`#/verse/${n}/study`, v.yt))) : ($("#p-notes").innerHTML = `<p class="empty">No notes for this verse.</p>`);
+      }
       if (push) {
         history.replaceState(null, "", `#/verse/${n}${t === "meaning" ? "" : "/" + t}`);
         const top = $(".tabs").getBoundingClientRect().top + scrollY - 70;
         if (scrollY > top) window.scrollTo({ top, behavior: "smooth" });
       }
     };
-    $(".tabs").addEventListener("click", (e) => { const b = e.target.closest(".tab"); if (b) show(b.dataset.t, true); });
+    $(".tabs").addEventListener("click", (e) => { const b = e.target.closest(".tab"); if (!b) return; if (b.dataset.t === "watch") location.hash = `#/verse/${n}/study`; else show(b.dataset.t, true); });
     $("[data-go]").addEventListener("click", () => show("notes", true));
     show(tab, false);
+  }
+
+  // ------------------------------------------------------------------ WATCH & READ — the satsang and my notes side by side
+  const studyInvite = (href, yt) => `<a class="st-invite" href="${href}">
+      <span class="st-thumb" style="background-image:url(https://i.ytimg.com/vi/${yt}/mqdefault.jpg)"><i></i></span>
+      <span class="st-iw"><b>Watch &amp; Read</b><small>Play the satsang beside these notes</small></span><em>→</em></a>`;
+  const tsSecs = (t) => t.split(":").map(Number).reduce((a, b) => a * 60 + b, 0);
+  const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+  function verseStudy(n) {
+    const v = SITE.verses[n - 1], s = sec(v.section), prev = SITE.verses[n - 2], next = SITE.verses[n];
+    return studyView({
+      yt: v.yt, dur: v.dur, note: v.notes ? `v${n}` : null,
+      crumbs: `<a href="#/verses/${s.id}">${secLabel(s)} · ${esc(s.name)}</a>`,
+      kicker: `Verse ${n}`, title: v.title,
+      verse: `<div class="gu">${v.gu.join("<br>")}</div><div class="tr">${v.tr.map(esc).join("<br>")}</div>`,
+      back: `#/verse/${n}`, backLabel: "Meaning & word to word",
+      prev: prev && { href: `#/verse/${prev.n}/study`, label: `Verse ${prev.n}` },
+      next: next && { href: `#/verse/${next.n}/study`, label: `Verse ${next.n}` },
+    });
+  }
+  function satsangStudy(i) {
+    const e = SITE.episodes[i], s = sec(e.section);
+    const hop = (x) => x && { href: x.kind === "verse" ? `#/verse/${x.n}/study` : `#/satsang/${x.id}/study`, label: x.label };
+    return studyView({
+      yt: e.yt, dur: e.dur, note: e.notes ? e.id : null,
+      crumbs: `<a href="#/satsangs">Satsangs</a> · ${secLabel(s)}`,
+      kicker: e.label, title: e.title, verse: "",
+      back: `#/satsang/${e.id}`, backLabel: "The satsang page",
+      prev: hop(SITE.episodes[i - 1]), next: hop(SITE.episodes[i + 1]),
+    });
+  }
+  async function studyView(o) {
+    document.body.classList.add("studying");
+    main.innerHTML = `
+      <section class="study fade-in">
+        <aside class="st-side">
+          <div class="st-stick">
+            <div class="video st-player" id="stPlayer" style="background-image:url(https://i.ytimg.com/vi/${o.yt}/hqdefault.jpg)">
+              <button class="play" id="stPlay" aria-label="Play the satsang"><i></i></button>
+            </div>
+            <div class="st-bar">
+              <span class="st-now" id="stNow">${esc(o.kicker)} · ${o.dur}</span>
+              <button class="st-btn" id="stMini" aria-pressed="false" title="Shrink the video and keep listening">Listen only</button>
+              <a class="st-btn" href="https://www.youtube.com/watch?v=${o.yt}&list=${SITE.playlist}" target="_blank" rel="noopener" title="Open on YouTube">YouTube ↗</a>
+            </div>
+          </div>
+          <div class="st-info">
+            <div class="crumbs">${o.crumbs}</div>
+            <p class="st-kicker">${esc(o.kicker)} · Watch &amp; Read</p>
+            <h1 class="st-title">${esc(o.title)}</h1>
+            ${o.verse ? `<div class="st-verse">${o.verse}</div>` : ""}
+            <label class="st-follow" id="stFollow" hidden><input type="checkbox" id="stFollowOn" checked> <span>Follow along — the notes keep pace with the video</span></label>
+            <nav class="st-toc" id="stToc" aria-label="Contents of the notes"></nav>
+            <div class="st-links">
+              <a href="${o.back}">← ${esc(o.backLabel)}</a>
+              <span>${o.prev ? `<a href="${o.prev.href}">‹ ${esc(o.prev.label)}</a>` : ""}${o.next ? `<a href="${o.next.href}">${esc(o.next.label)} ›</a>` : ""}</span>
+            </div>
+          </div>
+        </aside>
+        <div class="st-notes" id="stNotes"><p class="loading">Opening the notes…</p></div>
+      </section>`;
+
+    // ---- the player: YouTube, spoken to by postMessage so the notes can seek it and follow it
+    const box = $("#stPlayer");
+    let frame = null, playing = false;
+    const send = (func, args = []) => frame && frame.contentWindow.postMessage(JSON.stringify({ event: "command", func, args }), "*");
+    const start = (at = 0) => {
+      const au = $("#audio");
+      if (au && !au.paused) $("#plBtn").click(); // the top-bar music steps aside for the satsang
+      if (frame) { send("seekTo", [at, true]); send("playVideo"); return; }
+      box.innerHTML = `<iframe id="stFrame" src="https://www.youtube-nocookie.com/embed/${o.yt}?autoplay=1&rel=0&modestbranding=1&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}${at ? `&start=${Math.floor(at)}` : ""}" title="Satsang video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+      box.classList.add("on");
+      frame = $("#stFrame");
+      frame.addEventListener("load", () => frame.contentWindow.postMessage(JSON.stringify({ event: "listening", id: "st" }), "*"));
+    };
+    $("#stPlay").addEventListener("click", () => start(0));
+    $("#stMini").addEventListener("click", (e) => {
+      const on = $(".study").classList.toggle("mini");
+      e.currentTarget.setAttribute("aria-pressed", on);
+      e.currentTarget.textContent = on ? "Show video" : "Listen only";
+    });
+
+    // ---- the notes
+    const html = o.note ? await getNote(o.note) : "";
+    const notesEl = $("#stNotes");
+    if (!notesEl || !document.body.classList.contains("studying")) return;
+    notesEl.innerHTML = html ? `<article class="notes">${html}</article>` : `<p class="empty">There are no written notes for this satsang — the video is here to watch.</p>`;
+    const heads = $$(".notes h3", notesEl);
+    heads.forEach((h, i) => (h.id = `n${i}`));
+    $("#stToc").innerHTML = heads.length ? `<p>In these notes</p>` + heads.map((h, i) => {
+      const t = h.textContent.replace(/^\s*[\d.\)]+\s*/, "").replace(/^[\d:–-]+\s*—\s*/, "").trim();
+      return `<a href="#" data-jump="n${i}" title="${esc(t)}">${esc(t)}</a>`;
+    }).join("") : "";
+
+    // time marks in the notes ("0:40–1:11 — …", "(0:10–0:28)") become places to jump to in the video
+    const marks = [];
+    $$(".notes h3, .notes h4, .notes h5", notesEl).forEach((h) => {
+      const m = h.textContent.match(/(?:^|\()\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*[–-]/);
+      if (!m) return;
+      const t = tsSecs(m[1]);
+      h.insertAdjacentHTML("afterbegin", `<button class="ts" data-ts="${t}" title="Play from ${m[1]}">▶ ${m[1]}</button> `);
+      marks.push({ t, h });
+    });
+    const stickH = () => (innerWidth < 1000 ? $(".st-stick").getBoundingClientRect().bottom : 90);
+    notesEl.addEventListener("click", (e) => {
+      const b = e.target.closest(".ts");
+      if (!b) return;
+      start(+b.dataset.ts);
+      scrollTo({ top: b.closest("h3,h4,h5").getBoundingClientRect().top + scrollY - stickH() - 12, behavior: "smooth" });
+    });
+
+    // which part of the notes am I reading → light it up in the contents
+    if (heads.length) {
+      const links = $$("#stToc a");
+      const io = new IntersectionObserver((ents) => {
+        ents.forEach((en) => { if (en.isIntersecting) links.forEach((a) => a.classList.toggle("on", a.dataset.jump === en.target.id)); });
+      }, { rootMargin: "-20% 0px -70% 0px" });
+      heads.forEach((h) => io.observe(h));
+      ctl.signal.addEventListener("abort", () => io.disconnect());
+    }
+
+    // follow along: the part being spoken is marked in the notes, and (if wished) brought into view
+    let cur = null;
+    addEventListener("message", (ev) => {
+      if (!frame || ev.source !== frame.contentWindow) return;
+      let d; try { d = JSON.parse(ev.data); } catch (err) { return; }
+      const info = d && d.info;
+      if (!info) return;
+      if (typeof info.playerState === "number") playing = info.playerState === 1;
+      if (typeof info.currentTime !== "number") return;
+      const t = info.currentTime;
+      $("#stNow").textContent = `${o.kicker} · ${clock(t)} / ${o.dur}`;
+      if (!marks.length) return;
+      const at = marks.filter((x) => x.t <= t + 0.5).pop();
+      if (at && at !== cur) {
+        if (cur) cur.h.classList.remove("speaking");
+        cur = at; at.h.classList.add("speaking");
+        if ($("#stFollowOn").checked && playing) scrollTo({ top: at.h.getBoundingClientRect().top + scrollY - stickH() - 14, behavior: "smooth" });
+      }
+    }, { signal: ctl.signal });
+    if (marks.length) $("#stFollow").hidden = false;
   }
 
   // ------------------------------------------------------------------ SATSANGS
@@ -735,11 +880,12 @@
         <p class="center reveal" style="margin-top:50px"><a class="btn ghost" href="https://www.youtube.com/playlist?list=${SITE.playlist}" target="_blank" rel="noopener">Open the full playlist on YouTube</a></p>
       </section>`;
   }
-  function satsangPage(id) {
+  function satsangPage(id, mode) {
     const i = SITE.episodes.findIndex((e) => e.id === id);
     const e = SITE.episodes[i];
     if (!e) return notFound();
-    if (e.kind === "verse") return versePage(e.n, "notes");
+    if (e.kind === "verse") return versePage(e.n, mode === "study" ? "study" : "notes");
+    if (mode === "study") return satsangStudy(i);
     const s = sec(e.section), prev = SITE.episodes[i - 1], next = SITE.episodes[i + 1];
     main.innerHTML = `
       <section class="vhead fade-in"><div class="wrap">
@@ -749,6 +895,7 @@
         ${orn()}
       </div></section>
       <div class="read">
+        ${e.notes ? studyInvite(`#/satsang/${e.id}/study`, e.yt) : ""}
         ${videoBox(e.yt, `${e.label} · ${e.dur}`)}
         <div class="panel" id="p-notes"></div>
         <nav class="pager">
@@ -917,11 +1064,8 @@
       if (e.target === dlg || e.target.classList.contains("di-lb-inner")) close();
     }, sig);
     dlg.addEventListener("keydown", (e) => { if (e.key === "ArrowLeft") show(i - 1); if (e.key === "ArrowRight") show(i + 1); }, sig);
-    // Aho Gurudev: the button here drives the site's player; it steps aside while a video plays
-    const au = $("#audio"), plBtn = $("#plBtn"), lb = $("#diListen", main);
-    const sync = () => { lb.innerHTML = au.paused ? "Play Aho Gurudev <span class=\"di-hint\">while you read</span>" : "Pause Aho Gurudev"; };
-    lb.addEventListener("click", () => plBtn.click(), sig);
-    au.addEventListener("play", sync, sig); au.addEventListener("pause", sync, sig); sync();
+    // the music in the top bar steps aside while a video plays, and comes back after
+    const au = $("#audio"), plBtn = $("#plBtn");
     let ducked = false;
     const videos = () => $$("video", main);
     main.addEventListener("play", (e) => {
@@ -1174,18 +1318,18 @@
   async function route() {
     const [r = "", a, b] = location.hash.replace(/^#\/?/, "").split("/");
     ctl.abort(); ctl = new AbortController();
-    document.body.classList.remove("menu-open", "practice");
+    document.body.classList.remove("menu-open", "practice", "studying");
     if (r !== "svadhyay") { const sa = $("#sAudio"); if (sa && !sa.paused) sa.pause(); }
     $("#menuBtn").setAttribute("aria-expanded", "false");
     const navKey = { verse: "verses", satsang: "satsangs", quiz: "quizzes" }[r] || r || "home";
     $$(".nav a").forEach((x) => x.classList.toggle("on", x.dataset.r === navKey));
     window.scrollTo(0, 0);
     const views = {
-      "": home, shastra, verses: () => versesIndex(a), verse: () => versePage(+a, b), satsangs, satsang: () => satsangPage(a),
+      "": home, shastra, verses: () => versesIndex(a), verse: () => versePage(+a, b), satsangs, satsang: () => satsangPage(a, b),
       quizzes: quizIndex, quiz: () => quizPage(a), reflections, course, svadhyay: () => svadhyay(+a), journey, divine, memorise, progress,
     };
     await (views[r] || notFound)();
-    const titles = { "": "", verse: `Verse ${a}`, verses: "Verses", shastra: "The Shastra", satsangs: "Satsangs", satsang: "Satsang", quizzes: "Quizzes", quiz: "Quiz", reflections: "Reflections", course: "The Course", svadhyay: "Svādhyāy", journey: "My Journey", divine: "Divine Interactions", memorise: "Memorise", progress: "My Progress" };
+    const titles = { "": "", verse: `Verse ${a}${b === "study" ? " · Watch & Read" : ""}`, verses: "Verses", shastra: "The Shastra", satsangs: "Satsangs", satsang: "Satsang", quizzes: "Quizzes", quiz: "Quiz", reflections: "Reflections", course: "The Course", svadhyay: "Svādhyāy", journey: "My Journey", divine: "Divine Interactions", memorise: "Memorise", progress: "My Progress" };
     document.title = (titles[r] ? titles[r] + " · " : "") + "Shri Atmasiddhi Shastra · A Seeker's Journey";
     onScroll();
     observe();
