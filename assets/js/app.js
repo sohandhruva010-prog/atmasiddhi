@@ -115,8 +115,10 @@
     addEventListener("message", (ev) => {
       if (!cur || ev.source !== cur.frame.contentWindow) return;
       let d; try { d = JSON.parse(ev.data); } catch (_) { return; }
-      const info = d && d.info;
-      if (!info) return;
+      if (!d) return;
+      // YouTube reports play/pause as onStateChange { info: 1 }, and the time as infoDelivery { info: { currentTime } }
+      const info = d.event === "onStateChange" && typeof d.info === "number" ? { playerState: d.info } : d.info;
+      if (!info || typeof info !== "object") return;
       if (typeof info.playerState === "number") {
         cur.state = info.playerState;
         el.classList.toggle("paused", !active());
