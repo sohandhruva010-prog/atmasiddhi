@@ -119,6 +119,9 @@
       // YouTube reports play/pause as onStateChange { info: 1 }, and the time as infoDelivery { info: { currentTime } }
       const info = d.event === "onStateChange" && typeof d.info === "number" ? { playerState: d.info } : d.info;
       if (!info || typeof info !== "object") return;
+      // the clock moving forward means it is playing, even if the state message never came
+      if (typeof info.currentTime === "number" && typeof info.playerState !== "number" && cur.seen !== undefined && info.currentTime > cur.seen + 0.05 && cur.state !== 1 && cur.state !== 2) info.playerState = 1;
+      if (typeof info.currentTime === "number") cur.seen = info.currentTime;
       if (typeof info.playerState === "number") {
         cur.state = info.playerState;
         el.classList.toggle("paused", !active());
