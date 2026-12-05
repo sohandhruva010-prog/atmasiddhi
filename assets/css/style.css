@@ -1050,3 +1050,45 @@ dialog.di-lb::backdrop { background: rgba(3, 8, 20, .95); }
 .vresume { display: block; margin-top: 6px; color: var(--gold-hi); letter-spacing: .18em; }
 .st-player .vmeta { pointer-events: none; }
 @media (max-width: 560px) { .st-invite.cw em { display: none; } .st-thumb { width: 88px; } }
+
+/* The mini player — the satsang carries on in a corner while the rest of the site is read */
+.vdock { position: absolute; z-index: 12; background: #000; }
+.vdock[hidden] { display: none; }
+.vdock.fixed { position: fixed; z-index: 16; }
+.vd-vid { position: absolute; inset: 0; overflow: hidden; border-radius: var(--vr, 4px); }
+.vd-vid iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.vd-bar { display: none; }
+.vdock.float {
+  --w: min(340px, 66vw);
+  position: fixed; z-index: 44; width: var(--w); height: auto; top: auto; left: auto;
+  border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #070f24;
+  box-shadow: 0 22px 50px -14px rgba(0, 0, 0, .95), 0 0 0 1px rgba(214, 180, 108, .08);
+  transition: transform .28s cubic-bezier(.2, .7, .2, 1), opacity .2s; animation: vd-in .3s cubic-bezier(.2, .7, .2, 1);
+}
+.vdock.float[data-x="r"] { right: calc(12px + env(safe-area-inset-right)); }
+.vdock.float[data-x="l"] { left: calc(12px + env(safe-area-inset-left)); }
+.vdock.float[data-y="b"] { bottom: calc(14px + env(safe-area-inset-bottom)); }
+.vdock.float[data-y="t"] { top: calc(70px + var(--sat)); }
+.vdock.float .vd-vid { position: relative; inset: auto; aspect-ratio: 16 / 9; border-radius: 0; }
+.vdock.float.dragging { transition: none; opacity: .92; }
+.vdock.float.gone { opacity: 0; }
+@keyframes vd-in { from { opacity: 0; transform: translateY(14px) scale(.96); } }
+.vdock.float .vd-bar { display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 4px; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.vdock.float.dragging .vd-bar { cursor: grabbing; }
+.vd-bar button, .vd-yt { flex: none; display: grid; place-items: center; height: 34px; min-width: 34px; border: 0; border-radius: 999px; background: none; color: var(--gold-hi); cursor: pointer; font: 500 12.5px/1 var(--serif); text-decoration: none; }
+.vd-bar button:hover, .vd-yt:hover { background: rgba(214, 180, 108, .12); }
+.vd-pp svg { width: 17px; height: 17px; fill: currentColor; }
+.vd-pp .i-play, .vdock.paused .vd-pp .i-pause { display: none; }
+.vdock.paused .vd-pp .i-play { display: inline; }
+.vd-t { flex: 1; min-width: 0; padding: 0 4px; color: var(--ivory); text-decoration: none; line-height: 1.15; }
+.vd-t small { display: block; font-family: var(--display); font-size: 9.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--gold); }
+.vd-t span { display: block; font-family: var(--serif); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vd-yt { padding: 0 8px; color: var(--mist); border: 1px solid var(--line-soft); height: 28px; }
+.vd-x { font-size: 22px !important; color: var(--mist) !important; }
+
+@media (min-width: 1000px) { .vdock.float { --w: 380px; } }
+@media (prefers-reduced-motion: reduce) { .vdock.float { animation: none; transition: none; } }
+/* the place a floating satsang came from */
+.video.docked .play, .video.docked .vmeta { visibility: hidden; }
+.video.docked.away .play { visibility: visible; }
+.video.docked.away::after { content: "Playing in the corner · tap to bring it back"; position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; font-family: var(--display); font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--gold-hi); pointer-events: none; }
