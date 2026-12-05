@@ -1007,7 +1007,14 @@
             </div>
           </div>
         </aside>
-        <div class="st-notes" id="stNotes"><p class="loading">Opening the notes…</p></div>
+        <div class="st-main">
+          <div class="st-tabs" role="tablist" aria-label="Notes">
+            <button class="st-tab" role="tab" data-pane="read" aria-selected="true">Study notes</button>
+            <button class="st-tab" role="tab" data-pane="mine" aria-selected="false">My notes<i class="st-dot" id="stDot" hidden></i></button>
+          </div>
+          <div class="st-notes" id="stNotes" role="tabpanel"><p class="loading">Opening the notes…</p></div>
+          <div class="st-mine" id="stMine" role="tabpanel" hidden></div>
+        </div>
       </section>`;
 
     // ---- the player: YouTube in the mini player, spoken to by postMessage so the notes can seek it and follow it
@@ -1023,6 +1030,8 @@
       history.replaceState(null, "", o.href); // a refresh shouldn't jump again
       if (saved && !mine()) start(saved.t);
     }
+    let nowT = saved ? saved.t : 0; // where the video is, for stamping my notes
+    myNotes(o, () => nowT, (t) => start(t));
     $("#stMini").addEventListener("click", (e) => {
       const on = $(".study").classList.toggle("mini");
       e.currentTarget.setAttribute("aria-pressed", on);
@@ -1074,17 +1083,94 @@
       if (!mine()) { if (info.closed) box.classList.remove("on"); return; }
       if (typeof info.playerState === "number") playing = info.playerState === 1;
       if (typeof info.currentTime !== "number") return;
-      const t = info.currentTime;
+      const t = (nowT = info.currentTime);
       $("#stNow").textContent = `${o.kicker} · ${clock(t)} / ${o.dur}`;
       if (!marks.length) return;
       const at = marks.filter((x) => x.t <= t + 0.5).pop();
       if (at && at !== cur) {
         if (cur) cur.h.classList.remove("speaking");
         cur = at; at.h.classList.add("speaking");
-        if ($("#stFollowOn").checked && playing) scrollTo({ top: at.h.getBoundingClientRect().top + scrollY - stickH() - 14, behavior: "smooth" });
+        if ($("#stFollowOn").checked && playing && !notesEl.hidden) scrollTo({ top: at.h.getBoundingClientRect().top + scrollY - stickH() - 14, behavior: "smooth" });
       }
     }, ctl.signal);
     if (marks.length) $("#stFollow").hidden = false;
+  }
+
+  // ---- my own notes, written while the satsang plays: one page of writing per video, kept on this device
+  const MN_KEY = "atmasiddhi.mynotes.v1";
+  const mnLoad = () => { try { const d = JSON.parse(store.get(MN_KEY)); if (d && d.n) return d; } catch (_) { /* fresh start */ } return { tab: "read", n: {} }; };
+  const mnSave = (d) => store.set(MN_KEY, JSON.stringify(d));
+  const MN_STAMP = /\[(\d{1,2}:\d{2}(?::\d{2})?)\][ \t]*([^\n]*)/g;
+  function myNotes(o, nowT, seek) {
+    const pane = $("#stMine"), read = $("#stNotes"), tabs = $$(".st-tab"), sig = { signal: ctl.signal };
+    const mine = () => mnLoad().n[o.yt];
+    pane.innerHTML = `
+      <p class="mn-lead">Your own notes for this satsang. They are saved on this device as you type.</p>
+      <div class="mn-tools">
+        <button class="st-btn mn-stamp" id="mnStamp" type="button" title="Put the moment the video is at into your notes">＋ Mark <b id="mnAt">${clock(nowT())}</b></button>
+        <span class="mn-saved" id="mnSaved" aria-live="polite"></span>
+        <button class="st-btn" id="mnDown" type="button" title="Download these notes as a text file">Download</button>
+      </div>
+      <textarea id="mnText" spellcheck="true" placeholder="Write as you listen…&#10;&#10;Tap “Mark” to note the moment in the satsang, like [12:40]. Each mark becomes a button below that plays from there."></textarea>
+      <div class="mn-moments" id="mnMoments"></div>`;
+    const ta = $("#mnText"), at = $("#mnAt"), dot = $("#stDot");
+    ta.value = (mine() || {}).text || "";
+    const grow = () => { ta.style.height = "auto"; ta.style.height = Math.max(ta.scrollHeight + 2, 260) + "px"; };
+    const moments = () => {
+      const ms = [...ta.value.matchAll(MN_STAMP)];
+      $("#mnMoments").innerHTML = ms.length ? `<p>Moments you marked</p>` + ms.map((m) =>
+        `<button class="mn-m" type="button" data-t="${tsSecs(m[1])}" title="Play from ${m[1]}"><b>▶ ${m[1]}</b>${m[2].trim() ? ` ${esc(m[2].trim().slice(0, 60))}` : ""}</button>`).join("") : "";
+      dot.hidden = !ta.value.trim();
+    };
+    let tmr = 0;
+    const save = () => {
+      clearTimeout(tmr);
+      const d = mnLoad();
+      if (ta.value.trim()) d.n[o.yt] = { text: ta.value, title: `${o.kicker} · ${o.title}`, href: o.href, at: new Date().toISOString() };
+      else delete d.n[o.yt];
+      mnSave(d);
+      $("#mnSaved").textContent = "Saved";
+    };
+    ta.addEventListener("input", () => { $("#mnSaved").textContent = ""; clearTimeout(tmr); tmr = setTimeout(save, 400); grow(); moments(); });
+    ta.addEventListener("blur", save);
+    ctl.signal.addEventListener("abort", () => { if (tmr) save(); });
+    addEventListener("pagehide", save, sig);
+
+    $("#mnStamp").addEventListener("mousedown", (e) => e.preventDefault()); // keep the cursor where it was
+    $("#mnStamp").addEventListener("click", () => {
+      const v = ta.value, a = ta.selectionStart ?? v.length, b = ta.selectionEnd ?? a;
+      const before = v.slice(0, a), lead = before && !before.endsWith("\n") ? "\n" : "";
+      const ins = `${lead}[${clock(nowT())}] `;
+      ta.value = before + ins + v.slice(b);
+      ta.focus(); ta.selectionStart = ta.selectionEnd = a + ins.length;
+      ta.dispatchEvent(new Event("input"));
+    });
+    $("#mnDown").addEventListener("click", () => {
+      save();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([`${o.kicker} — ${o.title}\nhttps://www.youtube.com/watch?v=${o.yt}\n\n${ta.value}\n`], { type: "text/plain" }));
+      a.download = `my-notes-${o.kicker.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.txt`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    });
+    $("#mnMoments").addEventListener("click", (e) => { const b = e.target.closest(".mn-m"); if (b) seek(+b.dataset.t); });
+    const tick = setInterval(() => { if (!pane.hidden) at.textContent = clock(nowT()); }, 500);
+    ctl.signal.addEventListener("abort", () => clearInterval(tick));
+
+    const show = (p, remember) => {
+      tabs.forEach((t) => { const on = t.dataset.pane === p; t.classList.toggle("on", on); t.setAttribute("aria-selected", on); });
+      read.hidden = p !== "read"; pane.hidden = p !== "mine";
+      document.body.classList.toggle("st-writing", p === "mine");
+      if (p === "mine") { grow(); at.textContent = clock(nowT()); }
+      if (remember) { const d = mnLoad(); d.tab = p; mnSave(d); }
+    };
+    tabs.forEach((t) => t.addEventListener("click", () => {
+      show(t.dataset.pane, true);
+      const top = $(".st-tabs").getBoundingClientRect().top;
+      if (top < 0 || top > innerHeight * .6) scrollTo({ top: top + scrollY - (innerWidth < 1000 ? $(".st-stick").getBoundingClientRect().bottom : 90) - 8, behavior: "smooth" });
+    }));
+    $("#stToc").addEventListener("click", (e) => { if (e.target.closest("[data-jump]") && read.hidden) show("read", true); });
+    moments();
+    show(!o.note || mnLoad().tab === "mine" ? "mine" : "read");
   }
 
   // ------------------------------------------------------------------ SATSANGS
@@ -1544,7 +1630,7 @@
   async function route() {
     const [r = "", a, b, c] = location.hash.replace(/^#\/?/, "").split("/");
     ctl.abort(); ctl = new AbortController();
-    document.body.classList.remove("menu-open", "practice", "studying");
+    document.body.classList.remove("menu-open", "practice", "studying", "st-writing");
     if (r !== "svadhyay") { const sa = $("#sAudio"); if (sa && !sa.paused) sa.pause(); }
     $("#menuBtn").setAttribute("aria-expanded", "false");
     const navKey = { verse: "verses", satsang: "satsangs", quiz: "quizzes" }[r] || r || "home";
