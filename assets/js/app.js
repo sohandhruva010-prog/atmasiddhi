@@ -78,26 +78,6 @@
     Object.keys(all).sort((a, b) => all[b].at - all[a].at).slice(20).forEach((k) => delete all[k]); // keep the 20 most recent
     resumeWrite(all);
   }
-  // listen to a YouTube embed (enablejsapi=1) and remember where it is, every few seconds and whenever it pauses
-  function resumeTrack(frame, yt, meta) {
-    const signal = ctl.signal;
-    let started = false, t = null, last = -99;
-    const save = () => { if (started && t !== null) { resumeSave(yt, t, meta); last = t; } };
-    frame.addEventListener("load", () => frame.contentWindow.postMessage(JSON.stringify({ event: "listening", id: yt }), "*"));
-    addEventListener("message", (ev) => {
-      if (!frame.contentWindow || ev.source !== frame.contentWindow) return;
-      let d; try { d = JSON.parse(ev.data); } catch (_) { return; }
-      const info = d && d.info;
-      if (!info) return;
-      if (info.playerState === 0) { t = null; resumeForget(yt); return; } // watched to the end
-      if (info.playerState === 1) started = true;
-      if (!started) return; // ignore the 0:00 the player reports before it has started
-      if (typeof info.currentTime === "number") t = info.currentTime;
-      if (info.playerState === 2 || Math.abs((t || 0) - last) >= 5) save();
-    }, { signal });
-    addEventListener("pagehide", save, { signal });
-    signal.addEventListener("abort", save); // leaving this page
-  }
   const ytSrc = (yt, at, extra = "") => `https://www.youtube-nocookie.com/embed/${yt}?autoplay=1&rel=0&modestbranding=1&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}${at ? `&start=${Math.floor(at)}` : ""}${extra}`;
 
   function videoBox(yt, label, meta) {
@@ -107,12 +87,192 @@
       ${label || r ? `<div class="vmeta">${esc(label || "")}${r ? `<span class="vresume">Resume from ${clock(r.t)}</span>` : ""}</div>` : ""}
     </div>`;
   }
+  // ------------------------------------------------------------------ THE MINI PLAYER — one satsang player that outlives the page
+  // The YouTube frame lives outside <main>, so it keeps playing when the page changes. On the page it belongs to it sits
+  // exactly over its place in the layout; scroll it away while it plays, or go to another page, and it floats in a corner.
+  const dock = (() => {
+    const el = document.createElement("div");
+    el.className = "vdock";
+    el.hidden = true;
+    el.innerHTML = `<div class="vd-vid"></div>
+      <div class="vd-bar">
+        <button class="vd-pp" type="button" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5.5v13l10.5-6.5z"/><path class="i-pause" d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></button>
+        <a class="vd-t" href="#"><small></small><span></span></a>
+        <a class="vd-yt" href="#" target="_blank" rel="noopener" data-ytopen title="Carry on in the YouTube app, where swiping home keeps it playing in a small window" aria-label="Continue in the YouTube app">YouTube ↗</a>
+        <button class="vd-x" type="button" aria-label="Close the mini player" title="Close">×</button>
+      </div>`;
+    document.body.appendChild(el);
+    const vid = $(".vd-vid", el), bar = $(".vd-bar", el);
+    let cur = null;      // { yt, meta, frame, t, state, started }
+    let anchor = null;   // the place on the current page this video belongs to
+    let fixed = false;   // the anchor stays put on screen (Watch & Read keeps its player in view)
+    let floating = false, raf = 0, corner = { x: "r", y: "b" };
+    const subs = new Set();
+    const active = () => cur && (cur.state === 1 || cur.state === 3);
+    const send = (func, args = []) => cur && cur.frame.contentWindow && cur.frame.contentWindow.postMessage(JSON.stringify({ event: "command", func, args }), "*");
+    const save = () => { if (cur && cur.meta && cur.started && cur.t !== null) resumeSave(cur.yt, cur.t, cur.meta); };
+
+    addEventListener("message", (ev) => {
+      if (!cur || ev.source !== cur.frame.contentWindow) return;
+      let d; try { d = JSON.parse(ev.data); } catch (_) { return; }
+      const info = d && d.info;
+      if (!info) return;
+      if (typeof info.playerState === "number") {
+        cur.state = info.playerState;
+        el.classList.toggle("paused", !active());
+        $(".vd-pp", el).setAttribute("aria-label", active() ? "Pause" : "Play");
+        if (info.playerState === 1) cur.started = true;
+        if (info.playerState === 0) { cur.t = null; resumeForget(cur.yt); } // watched to the end
+      }
+      if (cur.started && typeof info.currentTime === "number" && cur.state !== 0) {
+        cur.t = info.currentTime;
+        if (info.playerState === 2 || Math.abs(cur.t - cur.last) >= 5) { save(); cur.last = cur.t; }
+      } else if (info.playerState === 2) save();
+      subs.forEach((fn) => fn(info));
+    });
+    addEventListener("pagehide", save);
+
+    // ---- where it sits
+    const px = (n) => Math.round(n) + "px";
+    function place() {
+      raf = 0;
+      if (!cur) return;
+      if (anchor && !anchor.isConnected) attach($(`[data-yt="${cur.yt}"]`, main), true); // the page was redrawn
+      const ok = anchor && anchor.isConnected;
+      const r = ok ? anchor.getBoundingClientRect() : null;
+      let vis = false;
+      if (r && r.width > 40) {
+        if (fixed) vis = true;
+        else {
+          const top = innerWidth < 1000 ? 62 : 80, seen = Math.min(r.bottom, innerHeight) - Math.max(r.top, top);
+          vis = seen > r.height * (floating ? 0.5 : 0.3) || (!active() && !floating);
+        }
+      }
+      if (vis) {
+        if (floating) { floating = false; el.classList.remove("float", "dragging"); el.style.transform = ""; }
+        el.classList.toggle("fixed", fixed);
+        const st = el.style, top = fixed ? r.top : r.top + scrollY, left = fixed ? r.left : r.left + scrollX;
+        if (st.top !== px(top)) st.top = px(top);
+        if (st.left !== px(left)) st.left = px(left);
+        if (st.width !== px(r.width)) st.width = px(r.width);
+        if (st.height !== px(r.height)) st.height = px(r.height);
+      } else if (!floating) {
+        floating = true;
+        el.removeAttribute("style");
+        el.classList.remove("fixed");
+        el.classList.add("float");
+        setCorner();
+      }
+      if (anchor) anchor.classList.toggle("away", ok && !vis);
+      if (ok) raf = requestAnimationFrame(place); // keep following it while it is on this page
+    }
+    const kick = () => { if (!raf) raf = requestAnimationFrame(place); };
+    function setCorner() { el.dataset.x = corner.x; el.dataset.y = corner.y; }
+
+    function attach(a, quiet) {
+      if (anchor && anchor !== a) anchor.classList.remove("docked", "away");
+      anchor = a || null;
+      fixed = !!(a && a.closest(".study"));
+      if (a) { a.classList.add("docked"); vid.style.setProperty("--vr", getComputedStyle(a).borderRadius); }
+      if (!quiet) kick();
+    }
+    function label() {
+      const m = cur.meta || {};
+      $(".vd-t", el).href = m.href || "#";
+      $(".vd-t small", el).textContent = m.kicker || "Satsang";
+      $(".vd-t span", el).textContent = m.title || "";
+    }
+    function play(yt, meta, at, a) {
+      if (cur && cur.yt === yt) {
+        if (at !== undefined && at !== null) send("seekTo", [at, true]);
+        send("playVideo");
+      } else {
+        if (cur) { save(); cur.frame.remove(); }
+        vid.innerHTML = `<iframe src="${ytSrc(yt, at)}" title="Satsang video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+        const frame = $("iframe", vid);
+        cur = { yt, meta, frame, t: null, last: -99, state: -1, started: false };
+        frame.addEventListener("load", () => frame.contentWindow.postMessage(JSON.stringify({ event: "listening", id: yt }), "*"));
+        label();
+        el.hidden = false;
+        el.classList.remove("paused");
+      }
+      const au = $("#audio");
+      if (au && !au.paused) $("#plBtn").click(); // the top-bar music steps aside for the satsang
+      if (a !== undefined) attach(a);
+    }
+    function close() {
+      if (!cur) return;
+      save();
+      cur.frame.remove();
+      cur = null;
+      if (anchor) anchor.classList.remove("docked", "away");
+      anchor = null; floating = false;
+      el.hidden = true;
+      el.className = "vdock";
+      el.removeAttribute("style");
+      subs.forEach((fn) => fn({ closed: true }));
+    }
+
+    // ---- the floating card: play/pause, back to its page, on to YouTube, close; drag it to any corner, or flick it away
+    $(".vd-pp", el).addEventListener("click", () => send(active() ? "pauseVideo" : "playVideo"));
+    $(".vd-x", el).addEventListener("click", close);
+    let drag = null;
+    bar.addEventListener("pointerdown", (e) => {
+      if (!floating || e.button > 0) return;
+      drag = { x: e.clientX, y: e.clientY, dx: 0, dy: 0, moved: false, id: e.pointerId };
+    });
+    addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      drag.dx = e.clientX - drag.x; drag.dy = e.clientY - drag.y;
+      if (!drag.moved && Math.hypot(drag.dx, drag.dy) > 8) { drag.moved = true; el.classList.add("dragging"); try { bar.setPointerCapture(drag.id); } catch (_) { /* fine */ } }
+      if (drag.moved) el.style.transform = `translate(${drag.dx}px, ${drag.dy}px)`;
+    });
+    const drop = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const d = drag; drag = null;
+      if (!d.moved) return;
+      el.classList.remove("dragging");
+      const r = el.getBoundingClientRect(), off = Math.max(0 - r.left, r.right - innerWidth);
+      if (off > r.width * 0.45) { el.classList.add("gone"); setTimeout(close, 200); return; } // flicked off the side
+      corner = { x: r.left + r.width / 2 < innerWidth / 2 ? "l" : "r", y: r.top + r.height / 2 < innerHeight / 2 ? "t" : "b" };
+      el.style.transform = "";
+      setCorner();
+      const stop = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
+      bar.addEventListener("click", stop, { capture: true, once: true }); // a drag is not a tap
+      setTimeout(() => bar.removeEventListener("click", stop, { capture: true }), 50);
+    };
+    addEventListener("pointerup", drop);
+    addEventListener("pointercancel", drop);
+    addEventListener("resize", kick);
+
+    return {
+      play, close, attach, send, kick,
+      get yt() { return cur && cur.yt; },
+      get t() { return cur ? cur.t : null; },
+      get playing() { return active(); },
+      get started() { return !!(cur && cur.started); },
+      on(fn, signal) { subs.add(fn); signal && signal.addEventListener("abort", () => subs.delete(fn)); },
+      // a page has just been drawn: if the video belongs here, it takes its place again; otherwise it floats
+      adopt() { if (cur) attach($(`[data-yt="${cur.yt}"]`, main)); },
+    };
+  })();
+
+  // "YouTube ↗" carries on from where the satsang is now, and pauses it here so the two don't play at once
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("a[data-ytopen]");
+    if (!a) return;
+    const yt = a.dataset.ytopen || dock.yt;
+    if (!yt) return;
+    const r = resumeAt(yt), t = dock.yt === yt && dock.t ? dock.t : r ? r.t : 0;
+    a.href = `https://www.youtube.com/watch?v=${yt}${t > 5 ? `&t=${Math.floor(t)}s` : ""}`;
+    if (dock.yt === yt && dock.playing) dock.send("pauseVideo");
+  }, true);
   document.addEventListener("click", (e) => {
     const v = e.target.closest(".video[data-yt]");
-    if (v && !v.querySelector("iframe") && !v.classList.contains("st-player")) {
-      const meta = v.dataset.meta ? JSON.parse(v.dataset.meta) : null, r = meta && resumeAt(v.dataset.yt);
-      v.innerHTML = `<iframe src="${ytSrc(v.dataset.yt, r && r.t)}" title="Satsang video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
-      if (meta) resumeTrack($("iframe", v), v.dataset.yt, meta);
+    if (v && !v.classList.contains("st-player")) {
+      const yt = v.dataset.yt, meta = v.dataset.meta ? JSON.parse(v.dataset.meta) : null, r = meta && resumeAt(yt);
+      if (dock.yt === yt) dock.play(yt, meta, null, v); // already playing (perhaps in the corner): bring it back here
+      else dock.play(yt, meta, r && r.t, v);
     }
     const j = e.target.closest("[data-jump]");
     if (j) {
@@ -823,7 +983,7 @@
       <section class="study fade-in">
         <aside class="st-side">
           <div class="st-stick">
-            <div class="video st-player" id="stPlayer" style="background-image:url(https://i.ytimg.com/vi/${o.yt}/hqdefault.jpg)">
+            <div class="video st-player" id="stPlayer" data-yt="${o.yt}" style="background-image:url(https://i.ytimg.com/vi/${o.yt}/hqdefault.jpg)">
               <button class="play" id="stPlay" aria-label="${saved ? `Resume the satsang from ${clock(saved.t)}` : "Play the satsang"}"><i></i></button>
               ${saved ? `<div class="vmeta"><span class="vresume">Resume from ${clock(saved.t)}</span></div>` : ""}
             </div>
@@ -831,7 +991,7 @@
               <span class="st-now" id="stNow">${esc(o.kicker)} · ${saved ? `paused at ${clock(saved.t)} / ` : ""}${o.dur}</span>
               ${saved ? `<button class="st-btn" id="stOver" title="Play this satsang from the beginning">Start over</button>` : ""}
               <button class="st-btn" id="stMini" aria-pressed="false" title="Shrink the video and keep listening">Listen only</button>
-              <a class="st-btn" href="https://www.youtube.com/watch?v=${o.yt}&list=${SITE.playlist}" target="_blank" rel="noopener" title="Open on YouTube">YouTube ↗</a>
+              <a class="st-btn" href="https://www.youtube.com/watch?v=${o.yt}" data-ytopen="${o.yt}" target="_blank" rel="noopener" title="Carry on in the YouTube app, from this moment">YouTube ↗</a>
             </div>
           </div>
           <div class="st-info">
@@ -850,25 +1010,18 @@
         <div class="st-notes" id="stNotes"><p class="loading">Opening the notes…</p></div>
       </section>`;
 
-    // ---- the player: YouTube, spoken to by postMessage so the notes can seek it and follow it
+    // ---- the player: YouTube in the mini player, spoken to by postMessage so the notes can seek it and follow it
     const box = $("#stPlayer");
-    let frame = null, playing = false;
-    const send = (func, args = []) => frame && frame.contentWindow.postMessage(JSON.stringify({ event: "command", func, args }), "*");
-    const start = (at = 0) => {
-      const au = $("#audio");
-      if (au && !au.paused) $("#plBtn").click(); // the top-bar music steps aside for the satsang
-      if (frame) { send("seekTo", [at, true]); send("playVideo"); return; }
-      box.innerHTML = `<iframe id="stFrame" src="${ytSrc(o.yt, at)}" title="Satsang video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
-      box.classList.add("on");
-      frame = $("#stFrame");
-      resumeTrack(frame, o.yt, meta); // also asks the player to report its time, which the notes follow below
-    };
+    const mine = () => dock.yt === o.yt;
+    let playing = mine() && dock.playing;
+    const start = (at = 0) => { dock.play(o.yt, meta, at, box); box.classList.add("on"); };
+    if (mine()) box.classList.add("on"); // it was already playing (in the corner) — it simply comes back here
     $("#stPlay").addEventListener("click", () => start(saved ? saved.t : 0));
     const over = $("#stOver");
     if (over) over.addEventListener("click", () => { resumeForget(o.yt); saved = null; over.remove(); start(0); });
     if (o.resume) {
       history.replaceState(null, "", o.href); // a refresh shouldn't jump again
-      if (saved) start(saved.t);
+      if (saved && !mine()) start(saved.t);
     }
     $("#stMini").addEventListener("click", (e) => {
       const on = $(".study").classList.toggle("mini");
@@ -917,11 +1070,8 @@
 
     // follow along: the part being spoken is marked in the notes, and (if wished) brought into view
     let cur = null;
-    addEventListener("message", (ev) => {
-      if (!frame || ev.source !== frame.contentWindow) return;
-      let d; try { d = JSON.parse(ev.data); } catch (err) { return; }
-      const info = d && d.info;
-      if (!info) return;
+    dock.on((info) => {
+      if (!mine()) { if (info.closed) box.classList.remove("on"); return; }
       if (typeof info.playerState === "number") playing = info.playerState === 1;
       if (typeof info.currentTime !== "number") return;
       const t = info.currentTime;
@@ -933,7 +1083,7 @@
         cur = at; at.h.classList.add("speaking");
         if ($("#stFollowOn").checked && playing) scrollTo({ top: at.h.getBoundingClientRect().top + scrollY - stickH() - 14, behavior: "smooth" });
       }
-    }, { signal: ctl.signal });
+    }, ctl.signal);
     if (marks.length) $("#stFollow").hidden = false;
   }
 
@@ -1405,6 +1555,7 @@
       quizzes: quizIndex, quiz: () => quizPage(a), reflections, course, svadhyay: () => svadhyay(+a), journey, divine, memorise, progress,
     };
     await (views[r] || notFound)();
+    dock.adopt(); // the satsang playing carries on: back in its place if it belongs to this page, else in the corner
     const titles = { "": "", verse: `Verse ${a}${b === "study" ? " · Watch & Read" : ""}`, verses: "Verses", shastra: "The Shastra", satsangs: "Satsangs", satsang: "Satsang", quizzes: "Quizzes", quiz: "Quiz", reflections: "Reflections", course: "The Course", svadhyay: "Svādhyāy", journey: "My Journey", divine: "Divine Interactions", memorise: "Memorise", progress: "My Progress" };
     document.title = (titles[r] ? titles[r] + " · " : "") + "Shri Atmasiddhi Shastra · A Seeker's Journey";
     onScroll();
