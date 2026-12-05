@@ -62,16 +62,57 @@
       ${lede ? `<p class="lede">${lede}</p>` : ""}
     </div></header>`;
 
-  function videoBox(yt, label) {
-    return `<div class="video" data-yt="${yt}" style="background-image:url(https://i.ytimg.com/vi/${yt}/hqdefault.jpg)">
-      <button class="play" aria-label="Play satsang video"><i></i></button>
-      ${label ? `<div class="vmeta">${esc(label)}</div>` : ""}
+  // ------------------------------------------------------------------ CONTINUE WATCHING
+  // Where each satsang video was paused, kept only in this browser: { [youtube id]: { t, dur, href, kicker, title, at } }
+  const RS_KEY = "atmasiddhi.resume.v1";
+  const clock = (t) => { t = Math.floor(t); const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), x = String(t % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`; };
+  const resumeAll = () => { try { const o = JSON.parse(localStorage.getItem(RS_KEY)); return o && typeof o === "object" ? o : {}; } catch (_) { return {}; } };
+  const resumeAt = (yt) => resumeAll()[yt] || null;
+  const resumeList = () => Object.entries(resumeAll()).map(([yt, r]) => ({ yt, ...r })).sort((a, b) => b.at - a.at);
+  const resumeWrite = (all) => store.set(RS_KEY, JSON.stringify(all));
+  const resumeForget = (yt) => { const all = resumeAll(); if (all[yt]) { delete all[yt]; resumeWrite(all); } };
+  function resumeSave(yt, t, meta) {
+    const all = resumeAll(), dur = secs(meta.dur || "0");
+    if (t < 15 || (dur && t > dur - 30)) delete all[yt]; // barely begun, or as good as finished
+    else all[yt] = { t: Math.floor(t), dur: meta.dur, href: meta.href, kicker: meta.kicker, title: meta.title, at: Date.now() };
+    Object.keys(all).sort((a, b) => all[b].at - all[a].at).slice(20).forEach((k) => delete all[k]); // keep the 20 most recent
+    resumeWrite(all);
+  }
+  // listen to a YouTube embed (enablejsapi=1) and remember where it is, every few seconds and whenever it pauses
+  function resumeTrack(frame, yt, meta) {
+    const signal = ctl.signal;
+    let started = false, t = null, last = -99;
+    const save = () => { if (started && t !== null) { resumeSave(yt, t, meta); last = t; } };
+    frame.addEventListener("load", () => frame.contentWindow.postMessage(JSON.stringify({ event: "listening", id: yt }), "*"));
+    addEventListener("message", (ev) => {
+      if (!frame.contentWindow || ev.source !== frame.contentWindow) return;
+      let d; try { d = JSON.parse(ev.data); } catch (_) { return; }
+      const info = d && d.info;
+      if (!info) return;
+      if (info.playerState === 0) { t = null; resumeForget(yt); return; } // watched to the end
+      if (info.playerState === 1) started = true;
+      if (!started) return; // ignore the 0:00 the player reports before it has started
+      if (typeof info.currentTime === "number") t = info.currentTime;
+      if (info.playerState === 2 || Math.abs((t || 0) - last) >= 5) save();
+    }, { signal });
+    addEventListener("pagehide", save, { signal });
+    signal.addEventListener("abort", save); // leaving this page
+  }
+  const ytSrc = (yt, at, extra = "") => `https://www.youtube-nocookie.com/embed/${yt}?autoplay=1&rel=0&modestbranding=1&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}${at ? `&start=${Math.floor(at)}` : ""}${extra}`;
+
+  function videoBox(yt, label, meta) {
+    const r = meta && resumeAt(yt);
+    return `<div class="video" data-yt="${yt}"${meta ? ` data-meta="${esc(JSON.stringify(meta))}"` : ""} style="background-image:url(https://i.ytimg.com/vi/${yt}/hqdefault.jpg)">
+      <button class="play" aria-label="${r ? `Resume satsang video from ${clock(r.t)}` : "Play satsang video"}"><i></i></button>
+      ${label || r ? `<div class="vmeta">${esc(label || "")}${r ? `<span class="vresume">Resume from ${clock(r.t)}</span>` : ""}</div>` : ""}
     </div>`;
   }
   document.addEventListener("click", (e) => {
     const v = e.target.closest(".video[data-yt]");
-    if (v && !v.querySelector("iframe")) {
-      v.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${v.dataset.yt}?autoplay=1&rel=0&modestbranding=1" title="Satsang video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+    if (v && !v.querySelector("iframe") && !v.classList.contains("st-player")) {
+      const meta = v.dataset.meta ? JSON.parse(v.dataset.meta) : null, r = meta && resumeAt(v.dataset.yt);
+      v.innerHTML = `<iframe src="${ytSrc(v.dataset.yt, r && r.t)}" title="Satsang video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+      if (meta) resumeTrack($("iframe", v), v.dataset.yt, meta);
     }
     const j = e.target.closest("[data-jump]");
     if (j) {
@@ -460,6 +501,31 @@
   }
 
   // ------------------------------------------------------------------ HOME
+  function continueWatching() {
+    const list = resumeList().filter((r) => r.href).slice(0, 3);
+    if (!list.length) return "";
+    return `<section class="cw-sec" id="cw" aria-label="Continue watching">
+      <p class="eyebrow">Continue watching</p>
+      <div class="cw-list">${list.map((r) => {
+        const pct = Math.min(100, Math.round((100 * r.t) / Math.max(1, secs(r.dur || "0"))));
+        return `<div class="cw-item">
+          <a class="st-invite cw" href="${esc(r.href)}/resume">
+            <span class="st-thumb" style="background-image:url(https://i.ytimg.com/vi/${esc(r.yt)}/mqdefault.jpg)"><i></i><span class="cw-bar"><i style="width:${pct}%"></i></span></span>
+            <span class="st-iw"><b>${esc(r.kicker)}</b><span class="cw-t">${esc(r.title)}</span><small>Paused at ${clock(r.t)} of ${esc(r.dur)}</small></span><em>▶</em></a>
+          <button class="cw-x" type="button" data-cw-x="${esc(r.yt)}" aria-label="Remove ${esc(r.kicker)} from Continue watching" title="Remove">×</button>
+        </div>`;
+      }).join("")}</div>
+    </section>`;
+  }
+  document.addEventListener("click", (e) => {
+    const x = e.target.closest("[data-cw-x]");
+    if (!x) return;
+    resumeForget(x.dataset.cwX);
+    const item = x.closest(".cw-item"), box = $("#cw");
+    item && item.remove();
+    if (box && !$(".cw-item", box)) box.remove();
+  });
+
   async function home() {
     await getDaily();
     const v1 = SITE.verses[0], v142 = SITE.verses[141], st = SITE.stats;
@@ -484,6 +550,7 @@
           </div>
           <p class="by">Received through the satsangs of <b>Param Pujya Gurudevshri Rakeshji</b>, our beloved <b>Bapaji</b>, and offered at His Lotus Feet — every verse, every note, every answer.</p>
           <div class="cta"><a class="btn" href="#/verse/1">Begin with Verse 1</a><a class="btn ghost" href="#/verses">All 142 verses</a></div>
+          ${continueWatching()}
         </div></div>
       </section>
 
@@ -658,10 +725,10 @@
   }
 
   // ------------------------------------------------------------------ VERSE PAGE
-  function versePage(n, tab) {
+  function versePage(n, tab, go) {
     const v = SITE.verses[n - 1];
     if (!v) return notFound();
-    if (tab === "study" || tab === "watch") return verseStudy(n);
+    if (tab === "study" || tab === "watch") return verseStudy(n, go);
     const s = sec(v.section);
     const prev = SITE.verses[n - 2], next = SITE.verses[n];
     tab = ["meaning", "notes", "watch"].includes(tab) ? tab : "meaning";
@@ -693,7 +760,7 @@
         </div>
         <div class="panel" id="p-notes" hidden></div>
         <div class="panel" id="p-watch" hidden>
-          ${videoBox(v.yt, `Verse ${n} · ${v.dur}`)}
+          ${videoBox(v.yt, `Verse ${n} · ${v.dur}`, { href: `#/verse/${n}/study`, kicker: `Verse ${n}`, title: v.title, dur: v.dur })}
           <p style="text-align:center;margin-top:18px;color:var(--muted);font-size:16px">Satsang by Pujya Gurudevshri · <a href="https://www.youtube.com/watch?v=${v.yt}&list=${SITE.playlist}" target="_blank" rel="noopener">Open on YouTube</a></p>
         </div>
         <nav class="pager">
@@ -721,15 +788,14 @@
   }
 
   // ------------------------------------------------------------------ WATCH & READ — the satsang and my notes side by side
-  const studyInvite = (href, yt) => `<a class="st-invite" href="${href}">
+  const studyInvite = (href, yt) => { const r = resumeAt(yt); return `<a class="st-invite" href="${href}${r ? "/resume" : ""}">
       <span class="st-thumb" style="background-image:url(https://i.ytimg.com/vi/${yt}/mqdefault.jpg)"><i></i></span>
-      <span class="st-iw"><b>Watch &amp; Read</b><small>Play the satsang beside these notes</small></span><em>→</em></a>`;
+      <span class="st-iw"><b>Watch &amp; Read</b><small>${r ? `Continue the satsang from ${clock(r.t)}, beside these notes` : "Play the satsang beside these notes"}</small></span><em>→</em></a>`; };
   const tsSecs = (t) => t.split(":").map(Number).reduce((a, b) => a * 60 + b, 0);
-  const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
-  function verseStudy(n) {
+  function verseStudy(n, go) {
     const v = SITE.verses[n - 1], s = sec(v.section), prev = SITE.verses[n - 2], next = SITE.verses[n];
     return studyView({
-      yt: v.yt, dur: v.dur, note: v.notes ? `v${n}` : null,
+      yt: v.yt, dur: v.dur, note: v.notes ? `v${n}` : null, href: `#/verse/${n}/study`, resume: go === "resume",
       crumbs: `<a href="#/verses/${s.id}">${secLabel(s)} · ${esc(s.name)}</a>`,
       kicker: `Verse ${n}`, title: v.title,
       verse: `<div class="gu">${v.gu.join("<br>")}</div><div class="tr">${v.tr.map(esc).join("<br>")}</div>`,
@@ -738,11 +804,11 @@
       next: next && { href: `#/verse/${next.n}/study`, label: `Verse ${next.n}` },
     });
   }
-  function satsangStudy(i) {
+  function satsangStudy(i, go) {
     const e = SITE.episodes[i], s = sec(e.section);
     const hop = (x) => x && { href: x.kind === "verse" ? `#/verse/${x.n}/study` : `#/satsang/${x.id}/study`, label: x.label };
     return studyView({
-      yt: e.yt, dur: e.dur, note: e.notes ? e.id : null,
+      yt: e.yt, dur: e.dur, note: e.notes ? e.id : null, href: `#/satsang/${e.id}/study`, resume: go === "resume",
       crumbs: `<a href="#/satsangs">Satsangs</a> · ${secLabel(s)}`,
       kicker: e.label, title: e.title, verse: "",
       back: `#/satsang/${e.id}`, backLabel: "The satsang page",
@@ -751,15 +817,19 @@
   }
   async function studyView(o) {
     document.body.classList.add("studying");
+    const meta = { href: o.href, kicker: o.kicker, title: o.title, dur: o.dur };
+    let saved = resumeAt(o.yt);
     main.innerHTML = `
       <section class="study fade-in">
         <aside class="st-side">
           <div class="st-stick">
             <div class="video st-player" id="stPlayer" style="background-image:url(https://i.ytimg.com/vi/${o.yt}/hqdefault.jpg)">
-              <button class="play" id="stPlay" aria-label="Play the satsang"><i></i></button>
+              <button class="play" id="stPlay" aria-label="${saved ? `Resume the satsang from ${clock(saved.t)}` : "Play the satsang"}"><i></i></button>
+              ${saved ? `<div class="vmeta"><span class="vresume">Resume from ${clock(saved.t)}</span></div>` : ""}
             </div>
             <div class="st-bar">
-              <span class="st-now" id="stNow">${esc(o.kicker)} · ${o.dur}</span>
+              <span class="st-now" id="stNow">${esc(o.kicker)} · ${saved ? `paused at ${clock(saved.t)} / ` : ""}${o.dur}</span>
+              ${saved ? `<button class="st-btn" id="stOver" title="Play this satsang from the beginning">Start over</button>` : ""}
               <button class="st-btn" id="stMini" aria-pressed="false" title="Shrink the video and keep listening">Listen only</button>
               <a class="st-btn" href="https://www.youtube.com/watch?v=${o.yt}&list=${SITE.playlist}" target="_blank" rel="noopener" title="Open on YouTube">YouTube ↗</a>
             </div>
@@ -788,12 +858,18 @@
       const au = $("#audio");
       if (au && !au.paused) $("#plBtn").click(); // the top-bar music steps aside for the satsang
       if (frame) { send("seekTo", [at, true]); send("playVideo"); return; }
-      box.innerHTML = `<iframe id="stFrame" src="https://www.youtube-nocookie.com/embed/${o.yt}?autoplay=1&rel=0&modestbranding=1&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}${at ? `&start=${Math.floor(at)}` : ""}" title="Satsang video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+      box.innerHTML = `<iframe id="stFrame" src="${ytSrc(o.yt, at)}" title="Satsang video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
       box.classList.add("on");
       frame = $("#stFrame");
-      frame.addEventListener("load", () => frame.contentWindow.postMessage(JSON.stringify({ event: "listening", id: "st" }), "*"));
+      resumeTrack(frame, o.yt, meta); // also asks the player to report its time, which the notes follow below
     };
-    $("#stPlay").addEventListener("click", () => start(0));
+    $("#stPlay").addEventListener("click", () => start(saved ? saved.t : 0));
+    const over = $("#stOver");
+    if (over) over.addEventListener("click", () => { resumeForget(o.yt); saved = null; over.remove(); start(0); });
+    if (o.resume) {
+      history.replaceState(null, "", o.href); // a refresh shouldn't jump again
+      if (saved) start(saved.t);
+    }
     $("#stMini").addEventListener("click", (e) => {
       const on = $(".study").classList.toggle("mini");
       e.currentTarget.setAttribute("aria-pressed", on);
@@ -880,12 +956,12 @@
         <p class="center reveal" style="margin-top:50px"><a class="btn ghost" href="https://www.youtube.com/playlist?list=${SITE.playlist}" target="_blank" rel="noopener">Open the full playlist on YouTube</a></p>
       </section>`;
   }
-  function satsangPage(id, mode) {
+  function satsangPage(id, mode, go) {
     const i = SITE.episodes.findIndex((e) => e.id === id);
     const e = SITE.episodes[i];
     if (!e) return notFound();
-    if (e.kind === "verse") return versePage(e.n, mode === "study" ? "study" : "notes");
-    if (mode === "study") return satsangStudy(i);
+    if (e.kind === "verse") return versePage(e.n, mode === "study" ? "study" : "notes", go);
+    if (mode === "study") return satsangStudy(i, go);
     const s = sec(e.section), prev = SITE.episodes[i - 1], next = SITE.episodes[i + 1];
     main.innerHTML = `
       <section class="vhead fade-in"><div class="wrap">
@@ -896,7 +972,7 @@
       </div></section>
       <div class="read">
         ${e.notes ? studyInvite(`#/satsang/${e.id}/study`, e.yt) : ""}
-        ${videoBox(e.yt, `${e.label} · ${e.dur}`)}
+        ${videoBox(e.yt, `${e.label} · ${e.dur}`, { href: `#/satsang/${e.id}/study`, kicker: e.label, title: e.title, dur: e.dur })}
         <div class="panel" id="p-notes"></div>
         <nav class="pager">
           ${prev ? `<a href="${epHref(prev)}"><small>← ${esc(prev.label)}</small><span>${esc(prev.title)}</span></a>` : `<span class="ph"></span>`}
@@ -1316,7 +1392,7 @@
   }
 
   async function route() {
-    const [r = "", a, b] = location.hash.replace(/^#\/?/, "").split("/");
+    const [r = "", a, b, c] = location.hash.replace(/^#\/?/, "").split("/");
     ctl.abort(); ctl = new AbortController();
     document.body.classList.remove("menu-open", "practice", "studying");
     if (r !== "svadhyay") { const sa = $("#sAudio"); if (sa && !sa.paused) sa.pause(); }
@@ -1325,7 +1401,7 @@
     $$(".nav a").forEach((x) => x.classList.toggle("on", x.dataset.r === navKey));
     window.scrollTo(0, 0);
     const views = {
-      "": home, shastra, verses: () => versesIndex(a), verse: () => versePage(+a, b), satsangs, satsang: () => satsangPage(a, b),
+      "": home, shastra, verses: () => versesIndex(a), verse: () => versePage(+a, b, c), satsangs, satsang: () => satsangPage(a, b, c),
       quizzes: quizIndex, quiz: () => quizPage(a), reflections, course, svadhyay: () => svadhyay(+a), journey, divine, memorise, progress,
     };
     await (views[r] || notFound)();

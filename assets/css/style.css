@@ -1006,3 +1006,23 @@ dialog.di-lb::backdrop { background: rgba(3, 8, 20, .95); }
   .st-notes .notes { font-size: 18px; }
   .notes .speaking::before { left: -10px; }
 }
+
+/* Continue watching — satsangs paused partway, on Home */
+.cw-sec { margin-top: 34px; max-width: 560px; }
+.cw-sec .eyebrow { margin-bottom: 12px; }
+.cw-list { display: grid; gap: 10px; }
+.st-invite.cw { background: rgba(6, 13, 31, .72); backdrop-filter: blur(6px); }
+.cw-item { position: relative; }
+.st-invite.cw { margin: 0; padding-right: 58px; }
+.st-invite.cw .st-iw { min-width: 0; }
+.cw-t { display: block; font-family: var(--serif); font-size: 18px; color: var(--ivory); line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-invite.cw em { font-size: 15px; }
+.cw-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(5, 12, 29, .7); border-radius: 0 0 3px 3px; overflow: hidden; }
+.cw-bar i { position: static; display: block; height: 100%; width: 0; margin: 0; border: 0; border-radius: 0; background: var(--gold); }
+.cw-bar i::after { content: none; }
+.cw-x { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 999px; border: 1px solid var(--line-soft); background: none; color: var(--faint); font-size: 20px; line-height: 1; cursor: pointer; transition: color .2s, border-color .2s; }
+.cw-x:hover { color: var(--gold-hi); border-color: var(--line); }
+.st-invite.cw em { margin-right: 4px; }
+.vresume { display: block; margin-top: 6px; color: var(--gold-hi); letter-spacing: .18em; }
+.st-player .vmeta { pointer-events: none; }
+@media (max-width: 560px) { .st-invite.cw em { display: none; } .st-thumb { width: 88px; } }
