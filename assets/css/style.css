@@ -974,7 +974,29 @@ dialog.di-lb::backdrop { background: rgba(3, 8, 20, .95); }
 .st-toc a.on { color: var(--gold-hi); border-left-color: var(--gold); background: rgba(214, 180, 108, .07); }
 .st-links { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px 18px; margin: 22px 0 6px; font-family: var(--serif); font-size: 16px; }
 .st-links span { display: flex; gap: 18px; }
+.st-main { min-width: 0; }
 .st-notes { min-width: 0; padding-top: 2px; }
+.st-notes[hidden], .st-mine[hidden] { display: none; }
+/* two tabs over the reading column: the study notes, and my own */
+.st-tabs { position: sticky; top: calc(64px + var(--sat)); z-index: 6; display: flex; gap: 4px; margin: 0 0 22px; padding-top: 10px; background: var(--ink); border-bottom: 1px solid var(--line); }
+.st-tab { position: relative; font: 500 13px/1 var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); background: transparent; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 12px 16px 11px; cursor: pointer; transition: color .2s, border-color .2s; }
+.st-tab:hover { color: var(--mist); }
+.st-tab.on { color: var(--gold-hi); border-bottom-color: var(--gold); }
+.st-dot { position: absolute; top: 8px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--gold); }
+.st-dot[hidden] { display: none; }
+.st-writing .st-follow { display: none; }
+.mn-lead { margin: 0 0 14px; font-family: var(--serif); font-size: 17px; color: var(--muted); }
+.mn-tools { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.mn-stamp { color: var(--gold-hi); border-color: var(--gold); }
+.mn-stamp b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.mn-saved { flex: 1; font-family: var(--serif); font-size: 15px; color: var(--faint); }
+.st-mine textarea { display: block; width: 100%; min-height: 260px; resize: vertical; background: rgba(8, 20, 48, .7); border: 1px solid var(--line-soft); border-radius: 4px; color: var(--ivory); font-family: var(--serif); font-size: 19px; line-height: 1.55; padding: 16px 18px; }
+.st-mine textarea:focus { outline: 0; border-color: var(--gold); }
+.mn-moments { margin-top: 18px; }
+.mn-moments p { margin: 0 0 8px; font-family: var(--display); font-size: 11.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.mn-m { display: block; width: 100%; text-align: left; margin: 0 0 6px; padding: 8px 12px; font-family: var(--serif); font-size: 16.5px; line-height: 1.35; color: var(--mist); background: rgba(16, 32, 72, .35); border: 1px solid var(--line-soft); border-radius: 4px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mn-m:hover { border-color: var(--gold); color: var(--ivory); }
+.mn-m b { font: 600 12.5px/1 var(--display); letter-spacing: .06em; color: var(--gold-hi); margin-right: 6px; }
 .st-notes .notes { font-size: 18px; }
 .st-notes .notes h3:first-child { margin-top: 0; }
 .notes .ts { display: inline-block; vertical-align: .12em; margin-right: 6px; padding: 3px 10px; font: 600 12.5px/1.2 var(--display); letter-spacing: .06em; color: var(--ink); background: var(--gold); border: 0; border-radius: 999px; cursor: pointer; transition: background .2s, transform .2s; }
@@ -1002,7 +1024,9 @@ dialog.di-lb::backdrop { background: rgba(3, 8, 20, .95); }
   .st-toc p { display: none; }
   .st-toc a { flex: none; max-width: 78vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border: 1px solid var(--line-soft); border-radius: 999px; padding: 5px 13px; font-size: 15px; }
   .st-toc a.on { border-color: var(--gold); }
-  .st-notes { width: min(var(--read), 100% - 32px); margin: 18px auto 0; }
+  .st-notes, .st-mine { width: min(var(--read), 100% - 32px); margin: 0 auto; }
+  .st-tabs { position: static; width: min(var(--read), 100% - 32px); margin: 18px auto 18px; padding-top: 0; }
+  .st-tab { padding: 12px 12px 11px; }
   .st-notes .notes { font-size: 18px; }
   .notes .speaking::before { left: -10px; }
 }
