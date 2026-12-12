@@ -1004,7 +1004,7 @@
             <p class="st-kicker">${esc(o.kicker)} · Watch &amp; Read</p>
             <h1 class="st-title">${esc(o.title)}</h1>
             ${o.verse ? `<div class="st-verse">${o.verse}</div>` : ""}
-            <label class="st-follow" id="stFollow" hidden><input type="checkbox" id="stFollowOn" checked> <span>Follow along — the notes keep pace with the video</span></label>
+            <div class="st-follow" id="stFollow" hidden><label><input type="checkbox" id="stFollowOn" checked> <span>Follow along — the notes scroll with the video</span></label><button class="linkish" id="stUnpin" type="button" hidden>Undo my timing fixes</button></div>
             <nav class="st-toc" id="stToc" aria-label="Contents of the notes"></nav>
             <div class="st-links">
               <a href="${o.back}">← ${esc(o.backLabel)}</a>
@@ -1019,6 +1019,11 @@
           </div>
           <div class="st-notes" id="stNotes" role="tabpanel"><p class="loading">Opening the notes…</p></div>
           <div class="st-mine" id="stMine" role="tabpanel" hidden></div>
+          <div class="st-resync" id="stResync" hidden>
+            <span>You scrolled away</span>
+            <button type="button" data-a="back">Back to the video</button>
+            <button type="button" data-a="here" title="The part of the notes at the top of the screen is what is being said now">The video is here</button>
+          </div>
         </div>
       </section>`;
 
@@ -1055,23 +1060,6 @@
       return `<a href="#" data-jump="n${i}" title="${esc(t)}">${esc(t)}</a>`;
     }).join("") : "";
 
-    // time marks in the notes ("0:40–1:11 — …", "(0:10–0:28)") become places to jump to in the video
-    const marks = [];
-    $$(".notes h3, .notes h4, .notes h5", notesEl).forEach((h) => {
-      const m = h.textContent.match(/(?:^|\()\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*[–-]/);
-      if (!m) return;
-      const t = tsSecs(m[1]);
-      h.insertAdjacentHTML("afterbegin", `<button class="ts" data-ts="${t}" title="Play from ${m[1]}">▶ ${m[1]}</button> `);
-      marks.push({ t, h });
-    });
-    const stickH = () => (innerWidth < 1000 ? $(".st-stick").getBoundingClientRect().bottom : 90);
-    notesEl.addEventListener("click", (e) => {
-      const b = e.target.closest(".ts");
-      if (!b) return;
-      start(+b.dataset.ts);
-      scrollTo({ top: b.closest("h3,h4,h5").getBoundingClientRect().top + scrollY - stickH() - 12, behavior: "smooth" });
-    });
-
     // which part of the notes am I reading → light it up in the contents
     if (heads.length) {
       const links = $$("#stToc a");
@@ -1082,23 +1070,142 @@
       ctl.signal.addEventListener("abort", () => io.disconnect());
     }
 
-    // follow along: the part being spoken is marked in the notes, and (if wished) brought into view
-    let cur = null;
+    // ---- follow along: every heading in the notes gets its place in the video, and the notes scroll with the satsang.
+    // Time marks written in the notes ("0:40–1:11 — …", "(0:10–0:28)") are exact. The rest are estimated from how much
+    // there is to read between them, and can be corrected: scroll to where the speaker really is and tap "The video is here".
+    const art = $(".notes", notesEl), secs = [];
+    const MARK = /(?:^|\()\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*[–-]/;
+    if (art) [...art.children].forEach((el) => {
+      const m = /^H[345]$/.test(el.tagName) && el.textContent.match(MARK);
+      if (/^H[34]$/.test(el.tagName) || m || !secs.length) secs.push({ h: /^H[345]$/.test(el.tagName) ? el : null, els: [], w: 0, mark: m ? tsSecs(m[1]) : null, label: m ? m[1] : null });
+      const s = secs[secs.length - 1];
+      s.els.push(el); s.w += el.textContent.length;
+    });
+    secs.forEach((s) => (s.w = Math.max(s.w, 60)));
+    const SY_KEY = "atmasiddhi.sync.v1";
+    const syLoad = () => { try { return JSON.parse(store.get(SY_KEY)) || {}; } catch (_) { return {}; } };
+    const sySave = (d) => store.set(SY_KEY, JSON.stringify(d));
+    let D = tsSecs(o.dur || "0") || 0; // how long the video is; YouTube tells us exactly once it plays
+    function retime() {
+      const pins = syLoad()[o.yt] || {};
+      // the fixed points: my own corrections first, then the notes' written marks wherever they agree with them
+      const fx = secs.map((s, i) => (pins[i] != null ? { i, t: +pins[i] } : null)).filter(Boolean);
+      secs.forEach((s, i) => {
+        if (s.mark == null || pins[i] != null) return;
+        const b = fx.filter((a) => a.i < i).pop(), a = fx.find((x) => x.i > i);
+        if ((!b || b.t < s.mark) && (!a || a.t > s.mark)) { fx.push({ i, t: s.mark }); fx.sort((x, y) => x.i - y.i); }
+      });
+      const cum = []; let c = 0;
+      secs.forEach((s, i) => { cum[i] = c; c += s.w; });
+      const last = fx[fx.length - 1], endT = Math.max(D, last ? last.t + 30 : 0);
+      secs.forEach((s, i) => {
+        const f = fx.find((a) => a.i === i);
+        s.pin = pins[i] != null;
+        if (f) { s.t = f.t; s.est = false; return; }
+        const b = fx.filter((a) => a.i < i).pop(), a = fx.find((x) => x.i > i);
+        const c0 = b ? cum[b.i] : 0, t0 = b ? b.t : 0, c1 = a ? cum[a.i] : c, t1 = a ? a.t : endT;
+        s.t = t0 + (t1 - t0) * (cum[i] - c0) / Math.max(c1 - c0, 1);
+        s.est = true;
+      });
+      secs.forEach((s, i) => {
+        if (!s.h) return;
+        let b = $(".ts", s.h);
+        if (!b) { s.h.insertAdjacentHTML("afterbegin", `<button class="ts" data-i="${i}"></button> `); b = $(".ts", s.h); }
+        const shown = s.label && !s.pin ? s.label : clock(s.t);
+        b.classList.toggle("est", s.est);
+        b.textContent = `${s.est ? "≈" : "▶"} ${shown}`;
+        b.title = s.est ? `Play from about ${clock(s.t)} (estimated — tap “The video is here” to correct it)` : `Play from ${clock(s.t)}`;
+      });
+      $("#stUnpin").hidden = !Object.keys(pins).length;
+    }
+    const canFollow = secs.length && (D || secs.some((s) => s.mark != null));
+    if (canFollow) { retime(); $("#stFollow").hidden = false; }
+    const followOn = $("#stFollowOn");
+    followOn.checked = !syLoad().off;
+    followOn.addEventListener("change", () => { const d = syLoad(); d.off = !followOn.checked; sySave(d); held = false; });
+
+    // where the video is now, ticking smoothly between YouTube's messages
+    let lastT = nowT, lastAt = performance.now(), rate = 1, curI = -1, held = false, toast = 0;
+    const tNow = () => (playing ? lastT + (performance.now() - lastAt) / 1000 * rate : lastT);
+    const at = (t) => { let k = -1; secs.forEach((s, i) => { if (s.t <= t + 0.5) k = i; }); return Math.max(k, 0); };
+    const stickH = () => (innerWidth < 1000 ? $(".st-stick").getBoundingClientRect().bottom : $(".st-tabs").getBoundingClientRect().bottom);
+    const pill = $("#stResync");
+    document.body.appendChild(pill); // fixed to the screen, so it lives outside the page's fade-in transform
+    ctl.signal.addEventListener("abort", () => pill.remove());
+    function target(t) {
+      // the line being spoken sits just under the player: a section's heading at its start, its end as the next one begins
+      const i = at(t), s = secs[i], n = secs[i + 1];
+      const t1 = n ? n.t : Math.max(D, s.t + 1), f = Math.min(Math.max((t - s.t) / Math.max(t1 - s.t, 1), 0), 1);
+      const top = s.els[0].getBoundingClientRect().top + scrollY;
+      const bot = n ? n.els[0].getBoundingClientRect().top + scrollY : s.els[s.els.length - 1].getBoundingClientRect().bottom + scrollY;
+      const y = top + f * (bot - top) - stickH() - 14;
+      return Math.min(Math.max(y, 0), document.documentElement.scrollHeight - innerHeight);
+    }
+    function frame() {
+      if (ctl.signal.aborted) return;
+      requestAnimationFrame(frame);
+      if (!canFollow || !mine() || !dock.started) { pill.hidden = true; return; }
+      const t = tNow(), i = at(t);
+      if (i !== curI) {
+        if (secs[curI]) secs[curI].els.forEach((el) => el.classList.remove("now", "speaking"));
+        curI = i;
+        secs[i].els.forEach((el) => el.classList.add(el === secs[i].h ? "speaking" : "now"));
+      }
+      const live = followOn.checked && !notesEl.hidden;
+      pill.hidden = !(live && held);
+      if (!live || held) return;
+      if (!playing) return; // paused: the page stays where it is
+      const d = target(t) - scrollY;
+      if (Math.abs(d) < 1) return;
+      scrollTo({ top: scrollY + (Math.abs(d) > 3 ? d * 0.14 : d), behavior: "instant" }); // glide to a new place, then keep pace with the speaker
+    }
+    requestAnimationFrame(frame);
+
+    // my own scrolling takes over: following waits until I tap "Back to the video" (or play from a heading)
+    const hold = () => { if (canFollow && playing && followOn.checked && !notesEl.hidden) held = true; };
+    const sig = { signal: ctl.signal, passive: true };
+    addEventListener("wheel", (e) => { if (!(innerWidth >= 1000 && e.target.closest(".st-side"))) hold(); }, sig); // the contents beside the notes scroll on their own
+    addEventListener("touchmove", (e) => { if (!e.target.closest(".st-stick, .vdock, .st-toc")) hold(); }, sig);
+    addEventListener("keydown", (e) => { if (/^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(e.key) && !e.target.closest("input, textarea, button")) hold(); }, sig);
+    addEventListener("pointerdown", (e) => { if (e.target === document.documentElement) hold(); }, sig); // the scrollbar
+    $("#stToc").addEventListener("click", (e) => { if (e.target.closest("[data-jump]")) hold(); });
+    pill.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.a === "here") {
+        // the part at the reading line is what is being said now
+        const line = stickH() + (innerHeight - stickH()) * 0.25;
+        let i = 0;
+        secs.forEach((s, k) => { if (s.els[0].getBoundingClientRect().top <= line) i = k; });
+        const t = tNow(), d = syLoad(), p = (d[o.yt] = d[o.yt] || {});
+        Object.keys(p).forEach((k) => { if ((+k < i && p[k] >= t) || (+k > i && p[k] <= t)) delete p[k]; });
+        p[i] = Math.round(t);
+        sySave(d); retime();
+        clearTimeout(toast);
+        $("#stNow").textContent = `${o.kicker} · notes set to ${clock(t)} from here`;
+        toast = setTimeout(() => (toast = 0), 2500);
+      }
+      held = false;
+    });
+    $("#stUnpin").addEventListener("click", () => { const d = syLoad(); delete d[o.yt]; sySave(d); retime(); curI = -1; });
+    notesEl.addEventListener("click", (e) => {
+      const b = e.target.closest(".ts");
+      if (!b) return;
+      const s = secs[+b.dataset.i];
+      start(s.t);
+      lastT = s.t; lastAt = performance.now(); held = false;
+      if (!followOn.checked) scrollTo({ top: s.h.getBoundingClientRect().top + scrollY - stickH() - 12, behavior: "smooth" });
+    });
+
     dock.on((info) => {
       if (!mine()) { if (info.closed) box.classList.remove("on"); return; }
-      if (typeof info.playerState === "number") playing = info.playerState === 1;
+      if (typeof info.playerState === "number") { playing = info.playerState === 1; lastT = tNow(); lastAt = performance.now(); }
+      if (typeof info.playbackRate === "number" && info.playbackRate > 0) rate = info.playbackRate;
+      if (typeof info.duration === "number" && info.duration > 1 && Math.abs(info.duration - D) > 2) { D = info.duration; if (canFollow) retime(); }
       if (typeof info.currentTime !== "number") return;
-      const t = (nowT = info.currentTime);
-      $("#stNow").textContent = `${o.kicker} · ${clock(t)} / ${o.dur}`;
-      if (!marks.length) return;
-      const at = marks.filter((x) => x.t <= t + 0.5).pop();
-      if (at && at !== cur) {
-        if (cur) cur.h.classList.remove("speaking");
-        cur = at; at.h.classList.add("speaking");
-        if ($("#stFollowOn").checked && playing && !notesEl.hidden) scrollTo({ top: at.h.getBoundingClientRect().top + scrollY - stickH() - 14, behavior: "smooth" });
-      }
+      nowT = lastT = info.currentTime; lastAt = performance.now();
+      if (!toast) $("#stNow").textContent = `${o.kicker} · ${clock(nowT)} / ${o.dur}`;
     }, ctl.signal);
-    if (marks.length) $("#stFollow").hidden = false;
   }
 
   // ---- my own notes, written while the satsang plays: one page of writing per video, kept on this device
