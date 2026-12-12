@@ -397,7 +397,7 @@
     return out.length > 210 ? out.slice(0, 200).replace(/\s+\S*$/, "") + "…" : out;
   };
   function newStudy(n) {
-    const v = SITE.verses[n - 1], scr = study().pref.script === "iast" ? "iast" : "gu";
+    const v = SITE.verses[n - 1], scr = "tr"; // the daily quiz shows the verse in English letters
     // 1. words: up to four word-meaning pairs
     const seen = new Set(), ws = shuffle(v.words.filter(([a]) => !seen.has(a) && seen.add(a))).slice(0, 4)
       .map(([a, b]) => [a, b.length > 46 ? b.slice(0, 44).replace(/\s+\S*$/, "") + "…" : b]);
