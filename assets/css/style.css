@@ -285,11 +285,13 @@ p.vod-done { margin: 0; cursor: default; }
 .vst-line { margin: 18px 0 10px; color: var(--ivory); }
 .vst-line.gu { font-family: var(--gu); font-size: clamp(20px, 2.6vw, 27px); line-height: 1.7; }
 .vst-line.iast { font-family: var(--serif); font-style: italic; font-size: clamp(19px, 2.2vw, 23px); color: var(--mist); }
+.vst-line.tr { font-family: var(--serif); font-size: clamp(19px, 2.2vw, 23px); line-height: 1.6; }
 .vst-line .gap { display: inline-block; min-width: 3.5em; border-bottom: 2px solid var(--gold); color: var(--gold); }
 .vst-line .fill { color: var(--gold-hi); border-bottom: 2px solid rgba(214, 180, 108, .5); }
 .vst-opts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .vst-opts.gu button { font-family: var(--gu); font-size: 19px; }
 .vst-opts.iast button { font-family: var(--serif); font-style: italic; font-size: 18px; }
+.vst-opts.tr button { font-family: var(--serif); font-size: 18px; }
 .vst-mean { display: flex; flex-direction: column; gap: 10px; text-align: left; }
 .vst-mean button { font-size: 16.5px !important; padding: 14px 16px !important; }
 .vst-yes { margin: 18px 0 4px; color: var(--gold-hi); font-family: var(--display); font-size: 12px; letter-spacing: .2em; text-transform: uppercase; }
@@ -297,6 +299,7 @@ p.vod-done { margin: 0; cursor: default; }
 .vst-verse { color: var(--ivory); margin: 6px 0; }
 .vst-verse.gu { font-family: var(--gu); font-size: clamp(22px, 3vw, 32px); line-height: 1.75; }
 .vst-verse.iast { font-family: var(--serif); font-style: italic; font-size: clamp(20px, 2.4vw, 26px); line-height: 1.6; color: var(--mist); }
+.vst-verse.tr { font-family: var(--serif); font-size: clamp(20px, 2.4vw, 26px); line-height: 1.6; }
 .vst-note { margin: 14px 0 0; color: var(--faint); font-size: 15px; }
 .vst-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
 .vst-hint { font-size: 13.5px; color: var(--faint); }
