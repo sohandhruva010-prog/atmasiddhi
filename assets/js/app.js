@@ -359,8 +359,7 @@
       </div>
       <p class="vnum">VERSE ${n}${v.title ? " · " + esc(v.title.toUpperCase()) : ""}</p>
       <a class="vod-sec" href="#/verses/${s.id}">${secLabel(s)} · ${esc(s.name)}</a>
-      <div class="gu-verse gu">${v.gu.join("<br>")}</div>
-      <div class="iast">${v.iast.join("<br>")}</div>
+      <div class="en-verse">${v.tr.join("<br>")}</div>
       ${orn()}
       <p class="meaning">${esc(vodMeaning(v))}</p>
       ${d.point ? `<div class="vod-take">
@@ -492,7 +491,7 @@
     const st = study();
     const S = SITE.sections.filter((x) => x.range);
     let queue = [], i = 0, shown = false, hint = false, single = false;
-    const script = () => (st.pref.script === "iast" ? "iast" : "gu");
+    const script = () => (st.pref.memScript === "gu" ? "gu" : "tr"); // English letters unless ગુજરાતી is picked
     const counts = () => {
       const c = { known: 0, learning: 0, new: 0, due: 0 };
       for (let n = 1; n <= 142; n++) { c[memState(n)]++; if (isDue(n)) c.due++; }
@@ -543,7 +542,7 @@
       card.innerHTML = `
         <div class="mem-top"><span>${single ? "Practise" : `${i + 1} of ${queue.length}`}</span>
           <div class="seg" role="group" aria-label="Script">
-            <button data-s="gu" class="${script() === "gu" ? "on" : ""}">ગુજરાતી</button><button data-s="iast" class="${script() === "iast" ? "on" : ""}">Roman</button>
+            <button data-s="tr" class="${script() === "tr" ? "on" : ""}">English</button><button data-s="gu" class="${script() === "gu" ? "on" : ""}">ગુજરાતી</button>
           </div></div>
         <p class="vnum">VERSE ${n}</p>
         <h2 class="mem-title">${esc(v.title || sec(v.section).name)}</h2>
@@ -578,7 +577,7 @@
     };
     main.addEventListener("click", (e) => {
       const b = e.target.closest("button"); if (!b) return;
-      if (b.dataset.s) { st.pref.script = b.dataset.s; saveStudy(); drawCard(); return; }
+      if (b.dataset.s) { st.pref.memScript = b.dataset.s; saveStudy(); drawCard(); return; }
       if (b.dataset.r && b.closest(".mem-rate")) return rate(+b.dataset.r);
       const m = b.dataset.m;
       if (m === "hint") { hint = true; drawCard(); }
