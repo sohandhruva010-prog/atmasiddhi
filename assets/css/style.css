@@ -1061,11 +1061,11 @@ dialog.di-lb::backdrop { background: rgba(3, 8, 20, .95); }
 /* Continue watching — satsangs paused partway, on Home */
 .cw-sec { margin-top: 34px; max-width: 560px; }
 .cw-sec .eyebrow { margin-bottom: 12px; }
-.cw-list { display: grid; gap: 10px; }
+.cw-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .st-invite.cw { background: rgba(6, 13, 31, .72); backdrop-filter: blur(6px); }
-.cw-item { position: relative; }
+.cw-item { position: relative; min-width: 0; }
 .st-invite.cw { margin: 0; padding-right: 58px; }
-.st-invite.cw .st-iw { min-width: 0; }
+.st-invite.cw .st-iw { flex: 1; min-width: 0; }
 .cw-t { display: block; font-family: var(--serif); font-size: 18px; color: var(--ivory); line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-invite.cw em { font-size: 15px; }
 .cw-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(5, 12, 29, .7); border-radius: 0 0 3px 3px; overflow: hidden; }
@@ -1076,7 +1076,7 @@ dialog.di-lb::backdrop { background: rgba(3, 8, 20, .95); }
 .st-invite.cw em { margin-right: 4px; }
 .vresume { display: block; margin-top: 6px; color: var(--gold-hi); letter-spacing: .18em; }
 .st-player .vmeta { pointer-events: none; }
-@media (max-width: 560px) { .st-invite.cw em { display: none; } .st-thumb { width: 88px; } }
+@media (max-width: 560px) { .st-invite.cw em { display: none; } .st-thumb { width: 88px; } .cw-t { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-size: 17px; } }
 
 /* The mini player — the satsang carries on in a corner while the rest of the site is read */
 .vdock { position: absolute; z-index: 12; background: #000; }
