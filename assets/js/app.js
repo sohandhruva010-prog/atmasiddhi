@@ -1020,8 +1020,8 @@
           <div class="st-mine" id="stMine" role="tabpanel" hidden></div>
           <div class="st-resync" id="stResync" hidden>
             <span>You scrolled away</span>
-            <button type="button" data-a="back">Back to the video</button>
-            <button type="button" data-a="here" title="The part of the notes at the top of the screen is what is being said now">The video is here</button>
+            <button type="button" data-a="back">Back to <i>the </i>video</button>
+            <button type="button" data-a="here" title="The part of the notes at the top of the screen is what is being said now"><i>The </i>video is here</button>
           </div>
         </div>
       </section>`;
