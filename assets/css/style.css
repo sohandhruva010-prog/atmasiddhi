@@ -1019,10 +1019,12 @@ dialog.di-lb::backdrop { background: rgba(3, 8, 20, .95); }
 /* scrolled away while it plays: one tap to catch up, or to tell the notes where the speaker really is */
 .st-resync { position: fixed; z-index: 30; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 24px); padding: 7px 7px 7px 16px; background: rgba(6, 13, 31, .94); border: 1px solid var(--gold-lo); border-radius: 999px; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); backdrop-filter: blur(8px); font-family: var(--serif); font-size: 15px; color: var(--mist); animation: rsIn .25s ease-out; }
 .st-resync[hidden] { display: none; }
-.st-resync button { flex: none; padding: 8px 14px; font: 500 12.5px/1.1 var(--display); letter-spacing: .08em; color: var(--ink); background: var(--gold); border: 0; border-radius: 999px; cursor: pointer; }
+.st-resync i { font-style: normal; }
+.st-resync button { flex: none; font-style: normal; padding: 8px 14px; font: 500 12.5px/1.1 var(--display); letter-spacing: .08em; color: var(--ink); background: var(--gold); border: 0; border-radius: 999px; cursor: pointer; }
 .st-resync button[data-a="here"] { color: var(--gold-hi); background: transparent; box-shadow: inset 0 0 0 1px var(--gold); }
 .st-writing .st-resync { display: none; }
 @keyframes rsIn { from { opacity: 0; transform: translate(-50%, 10px); } }
+@keyframes rsInPhone { from { opacity: 0; transform: translateY(10px); } }
 /* listen only: the video shrinks to a small window beside its controls */
 .study.mini .st-stick { display: flex; align-items: center; gap: 12px; }
 .study.mini .st-player { flex: none; width: 132px; box-shadow: none; }
@@ -1049,8 +1051,11 @@ dialog.di-lb::backdrop { background: rgba(3, 8, 20, .95); }
   .st-tab { padding: 12px 12px 11px; }
   .st-notes .notes { font-size: 18px; }
   .notes .speaking::before, .notes .now::before { left: -10px; }
-  .st-resync { padding-left: 12px; gap: 6px; }
-  .st-resync span { display: none; }
+  /* phone: both buttons share the width evenly, edge to edge, so neither overlaps or runs off the screen */
+  .st-resync { left: 12px; right: 12px; transform: none; max-width: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 6px; border-radius: 16px; animation-name: rsInPhone; }
+  .st-resync[hidden] { display: none; }
+  .st-resync span, .st-resync button i { display: none; }
+  .st-resync button { min-width: 0; padding: 11px 8px; font-size: 12px; letter-spacing: .05em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 11px; }
 }
 
 /* Continue watching — satsangs paused partway, on Home */
